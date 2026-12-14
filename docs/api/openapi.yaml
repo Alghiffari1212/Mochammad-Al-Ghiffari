@@ -1,0 +1,1148 @@
+openapi: 3.0.3
+info:
+  title: Sistem E-Arsip Digital & Administrasi Terintegrasi Berbasis AI API
+  version: 1.0.0
+  description: >
+    Spesifikasi REST API untuk pengelolaan arsip surat masuk, klasifikasi otomatis surat
+    berbasis Text Mining (TF-IDF + Cosine Similarity + K-NN K=14), verifikasi kategori manual,
+    pengelolaan data kependudukan, serta penerbitan surat keterangan (SKL, SKM, SKP, SKD).
+    Diturunkan dari SRS, User Stories (PTM-03), dan HLD/LLD Awal (PTM-04).
+
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Local Development Server
+  - url: https://api.e-arsip-desa.example.id/api/v1
+    description: Production Server Placeholder
+
+tags:
+  - name: Auth
+    description: Autentikasi pengguna dan pengelolaan akun berbasis Role (FR-AUTH-01 s.d. FR-AUTH-04)
+  - name: IncomingMails
+    description: Pengelolaan arsip surat masuk dan pencarian dokumen (FR-SRT-01 s.d. FR-SRT-05)
+  - name: AI
+    description: Pipeline klasifikasi otomatis surat masuk menggunakan TF-IDF, Cosine Similarity, dan K-NN K=14 beserta mekanisme fallback (FR-AI-01 s.d. FR-AI-10)
+  - name: Verification
+    description: Verifikasi dan koreksi manual hasil klasifikasi AI oleh petugas (FR-VER-01 s.d. FR-VER-04)
+  - name: Citizens
+    description: Pengelolaan data induk kependudukan dan pencatatan mutasi (FR-PDD-01 s.d. FR-PDD-08)
+  - name: Certificates
+    description: Pembuatan dan pencetakan surat keterangan SKL, SKM, SKP, dan SKD (FR-SKL/SKM/SKP/SKD-01, FR-SRT-07)
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token sesi terautentikasi dengan informasi role pengguna (NFR-SEC-01, NFR-SEC-02).
+
+  schemas:
+    UserRole:
+      type: string
+      enum:
+        - administrator
+        - petugas_sekretariat
+        - perangkat_desa
+        - pimpinan
+
+    MailCategory:
+      type: string
+      enum:
+        - Instansi
+        - Lembaga
+        - Masyarakat
+        - Pribadi
+      description: Empat kategori hasil klasifikasi surat masuk (BR-01).
+
+    VerificationStatus:
+      type: string
+      enum:
+        - PENDING
+        - VERIFIED
+        - CORRECTED
+        - MANUAL_FALLBACK
+
+    GenderEnum:
+      type: string
+      enum:
+        - L
+        - P
+
+    CitizenStatus:
+      type: string
+      enum:
+        - AKTIF
+        - MENINGGAL
+        - PINDAH
+
+    MutationType:
+      type: string
+      enum:
+        - KELAHIRAN
+        - KEMATIAN
+        - PERPINDAHAN
+
+    CertificateType:
+      type: string
+      enum:
+        - SKL
+        - SKM
+        - SKP
+        - SKD
+
+    LoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 50
+          example: petugas.tu
+        password:
+          type: string
+          format: password
+          minLength: 6
+          example: Rahasia123
+
+    UserPublic:
+      type: object
+      description: Representasi aman entitas User tanpa menyertakan password_hash (NFR-SEC-01).
+      required:
+        - id
+        - name
+        - username
+        - role
+        - is_active
+        - created_at
+      properties:
+        id:
+          type: integer
+          example: 2
+        name:
+          type: string
+          example: Siti Aminah
+        username:
+          type: string
+          example: petugas.tu
+        role:
+          $ref: '#/components/schemas/UserRole'
+        is_active:
+          type: boolean
+          example: true
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-12-14T08:00:00Z"
+
+    LoginResponse:
+      type: object
+      required:
+        - status
+        - message
+        - access_token
+        - user
+      properties:
+        status:
+          type: string
+          example: success
+        message:
+          type: string
+          example: Login berhasil
+        access_token:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        user:
+          $ref: '#/components/schemas/UserPublic'
+
+    UserCreateRequest:
+      type: object
+      required:
+        - name
+        - username
+        - password
+        - role
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          example: Ahmad Fauzi
+        username:
+          type: string
+          maxLength: 50
+          example: perangkat.desa01
+        password:
+          type: string
+          format: password
+          minLength: 6
+          example: DesaMaju2026
+        role:
+          $ref: '#/components/schemas/UserRole'
+
+    AIClassificationRequest:
+      type: object
+      required:
+        - teks_surat
+      properties:
+        teks_surat:
+          type: string
+          minLength: 1
+          description: Teks mentah isi/perihal surat yang akan diproses melalui tokenisasi, stopword removal, stemming Nazief-Adriani, TF-IDF, Cosine Similarity, dan K-NN K=14.
+          example: "Dengan hormat, mengharap kehadiran Kepala Desa pada rapat koordinasi tata kelola administrasi pemerintahan desa di Kantor Kecamatan."
+        k_parameter:
+          type: integer
+          default: 14
+          minimum: 14
+          maximum: 14
+          description: Parameter K-NN dikunci pada K=14 sesuai aturan bisnis BR-05.
+
+    AIClassificationResult:
+      type: object
+      required:
+        - predicted_category
+        - confidence_score
+        - k_parameter
+        - is_fallback
+        - latency_ms
+      properties:
+        predicted_category:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/MailCategory'
+          description: Kategori rekomendasi AI. Bernilai null apabila memicu fallback manual.
+        confidence_score:
+          type: number
+          format: float
+          minimum: 0.0
+          maximum: 1.0
+          example: 0.8571
+          description: Proporsi suara tetangga terdekat K=14 (0.0 sampai 1.0).
+        k_parameter:
+          type: integer
+          example: 14
+        is_fallback:
+          type: boolean
+          example: false
+          description: True jika AI gagal, timeout > 5000ms (NFR-PE-01), teks kosong, atau dataset latih < 14.
+        fallback_reason:
+          type: string
+          nullable: true
+          enum:
+            - EMPTY_TEXT
+            - INSUFFICIENT_TRAINING_DATA
+            - TIMEOUT_EXCEEDED
+            - ZERO_SIMILARITY
+            - null
+          example: null
+        latency_ms:
+          type: integer
+          example: 420
+          description: Durasi inferensi dalam milidetik (target <= 5000 ms sesuai NFR-PE-01).
+
+    IncomingMailResponse:
+      type: object
+      required:
+        - id
+        - nomor_surat
+        - tanggal_surat
+        - tanggal_diterima
+        - pengirim
+        - perihal
+        - status_verifikasi
+        - created_at
+      properties:
+        id:
+          type: integer
+          example: 15
+        nomor_surat:
+          type: string
+          example: "005/124/415.32/2026"
+        tanggal_surat:
+          type: string
+          format: date
+          example: "2026-12-10"
+        tanggal_diterima:
+          type: string
+          format: date
+          example: "2026-12-14"
+        pengirim:
+          type: string
+          example: Dinas Pemberdayaan Masyarakat dan Desa
+        perihal:
+          type: string
+          example: Undangan Rapat Koordinasi Administrasi Desa
+        teks_surat:
+          type: string
+          nullable: true
+        file_path:
+          type: string
+          nullable: true
+          example: "/storage/surat-masuk/2026/12/surat_005_124.pdf"
+        kategori_ai:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/MailCategory'
+        skor_confidence:
+          type: number
+          format: float
+          minimum: 0.0
+          maximum: 1.0
+          nullable: true
+          example: 0.8571
+        kategori_final:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/MailCategory'
+        status_verifikasi:
+          $ref: '#/components/schemas/VerificationStatus'
+        ai_result:
+          $ref: '#/components/schemas/AIClassificationResult'
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-12-14T10:15:30Z"
+
+    MailVerificationRequest:
+      type: object
+      required:
+        - kategori_final
+      properties:
+        kategori_final:
+          $ref: '#/components/schemas/MailCategory'
+        catatan_verifikasi:
+          type: string
+          nullable: true
+          example: "Disesuaikan ke Lembaga karena pengirim berasal dari organisasi kemasyarakatan non-dinas."
+
+    CitizenCreateRequest:
+      type: object
+      required:
+        - nik
+        - no_kk
+        - nama_lengkap
+        - tempat_lahir
+        - tanggal_lahir
+        - jenis_kelamin
+        - alamat
+        - rt
+        - rw
+        - agama
+        - status_perkawinan
+        - pekerjaan
+      properties:
+        nik:
+          type: string
+          pattern: '^[0-9]{16}$'
+          example: "3517091205980001"
+          description: Nomor Induk Kependudukan unik 16 digit (FR-PDD-07, BR-09).
+        no_kk:
+          type: string
+          pattern: '^[0-9]{16}$'
+          example: "3517090101100004"
+        nama_lengkap:
+          type: string
+          maxLength: 150
+          example: Budi Santoso
+        tempat_lahir:
+          type: string
+          maxLength: 100
+          example: Jombang
+        tanggal_lahir:
+          type: string
+          format: date
+          example: "1998-05-12"
+        jenis_kelamin:
+          $ref: '#/components/schemas/GenderEnum'
+        alamat:
+          type: string
+          example: Dusun Pundong RT 02 RW 01
+        rt:
+          type: string
+          maxLength: 5
+          example: "02"
+        rw:
+          type: string
+          maxLength: 5
+          example: "01"
+        agama:
+          type: string
+          example: Islam
+        status_perkawinan:
+          type: string
+          example: Belum Kawin
+        pekerjaan:
+          type: string
+          example: Wiraswasta
+
+    CitizenResponse:
+      allOf:
+        - $ref: '#/components/schemas/CitizenCreateRequest'
+        - type: object
+          required:
+            - id
+            - status_kependudukan
+            - created_at
+          properties:
+            id:
+              type: integer
+              example: 42
+            status_kependudukan:
+              $ref: '#/components/schemas/CitizenStatus'
+            created_at:
+              type: string
+              format: date-time
+              example: "2026-12-14T11:00:00Z"
+
+    MutationCreateRequest:
+      type: object
+      required:
+        - penduduk_id
+        - jenis_mutasi
+        - tanggal_peristiwa
+        - keterangan
+      properties:
+        penduduk_id:
+          type: integer
+          example: 42
+        jenis_mutasi:
+          $ref: '#/components/schemas/MutationType'
+        tanggal_peristiwa:
+          type: string
+          format: date
+          example: "2026-12-14"
+        keterangan:
+          type: string
+          example: Pindah domisili mengikuti tempat kerja baru
+        alamat_tujuan:
+          type: string
+          nullable: true
+          example: Jl. Merdeka No. 10, Surabaya
+
+    MutationResponse:
+      allOf:
+        - $ref: '#/components/schemas/MutationCreateRequest'
+        - type: object
+          required:
+            - id
+            - recorded_by
+            - created_at
+          properties:
+            id:
+              type: integer
+              example: 7
+            recorded_by:
+              type: integer
+              example: 3
+            created_at:
+              type: string
+              format: date-time
+
+    CertificateCreateRequest:
+      type: object
+      required:
+        - nomor_surat
+        - jenis_surat
+        - penduduk_id
+        - tanggal_terbit
+        - keperluan
+      properties:
+        nomor_surat:
+          type: string
+          maxLength: 100
+          example: "470/088/415.32.10/2026"
+          description: Nomor surat unik (FR-PDD-08, BR-10).
+        jenis_surat:
+          $ref: '#/components/schemas/CertificateType'
+        penduduk_id:
+          type: integer
+          example: 42
+        tanggal_terbit:
+          type: string
+          format: date
+          example: "2026-12-14"
+        keperluan:
+          type: string
+          maxLength: 255
+          example: Persyaratan Administrasi Perbankan
+        data_tambahan:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: Metadata spesifik jenis surat (mis. nama bayi untuk SKL, penyebab wafat untuk SKM, alamat tujuan untuk SKP).
+
+    CertificateResponse:
+      allOf:
+        - $ref: '#/components/schemas/CertificateCreateRequest'
+        - type: object
+          required:
+            - id
+            - print_url
+            - created_at
+          properties:
+            id:
+              type: integer
+              example: 9
+            print_url:
+              type: string
+              example: "/api/v1/certificates/9/print"
+            created_at:
+              type: string
+              format: date-time
+
+    ErrorResponse:
+      type: object
+      required:
+        - status
+        - error_code
+        - message
+      properties:
+        status:
+          type: string
+          example: error
+        error_code:
+          type: string
+          example: ERR_INVALID_INPUT
+        message:
+          type: string
+          example: Data yang dikirimkan tidak valid.
+        details:
+          type: array
+          items:
+            type: string
+          nullable: true
+
+paths:
+  /auth/login:
+    post:
+      tags:
+        - Auth
+      summary: Autentikasi kredensial pengguna (FR-AUTH-01, FR-AUTH-02, US-AUTH-01, US-AUTH-02)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login berhasil dan token sesi dikembalikan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Kredensial tidak valid (FR-AUTH-02)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Format payload login tidak sesuai
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Gangguan internal server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /users:
+    get:
+      tags:
+        - Auth
+      summary: Daftar akun pengguna sistem (FR-AUTH-03, FR-AUTH-04, US-AUTH-03, US-AUTH-04)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Daftar pengguna berhasil diambil (hanya role administrator)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserPublic'
+        '401':
+          description: Belum terautentikasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Akses ditolak karena bukan role administrator (FR-AUTH-03)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Gangguan internal server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags:
+        - Auth
+      summary: Tambah akun pengguna baru oleh Administrator (FR-AUTH-04, US-AUTH-04)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateRequest'
+      responses:
+        '201':
+          description: Akun pengguna baru berhasil dibuat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPublic'
+        '403':
+          description: Akses ditolak (bukan administrator)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Username sudah digunakan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validasi field gagal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Gangguan internal server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /incoming-mails:
+    get:
+      tags:
+        - IncomingMails
+      summary: Tampilkan dan cari arsip surat masuk (FR-SRT-03, FR-SRT-04, FR-SRT-05, US-SRT-03, US-SRT-04)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Kata kunci pencarian nomor surat, pengirim, atau perihal
+          schema:
+            type: string
+        - name: category
+          in: query
+          required: false
+          description: Filter opsional berdasarkan kategori final
+          schema:
+            $ref: '#/components/schemas/MailCategory'
+      responses:
+        '200':
+          description: Daftar arsip surat masuk yang sesuai kriteria
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/IncomingMailResponse'
+        '401':
+          description: Belum terautentikasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Role tidak memiliki akses ke arsip surat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Gangguan internal server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags:
+        - IncomingMails
+        - AI
+      summary: Catat surat masuk, unggah dokumen, dan jalankan klasifikasi otomatis AI (FR-SRT-01, FR-SRT-02, FR-AI-01..09)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - nomor_surat
+                - tanggal_surat
+                - tanggal_diterima
+                - pengirim
+                - perihal
+              properties:
+                nomor_surat:
+                  type: string
+                tanggal_surat:
+                  type: string
+                  format: date
+                tanggal_diterima:
+                  type: string
+                  format: date
+                pengirim:
+                  type: string
+                perihal:
+                  type: string
+                teks_surat:
+                  type: string
+                  description: Opsional jika file_dokumen PDF berbasis teks diunggah.
+                file_dokumen:
+                  type: string
+                  format: binary
+                  description: Berkas PDF atau hasil scan surat masuk (FR-SRT-02).
+      responses:
+        '201':
+          description: Surat masuk tersimpan beserta hasil rekomendasi AI atau status MANUAL_FALLBACK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncomingMailResponse'
+        '400':
+          description: Input wajib tidak lengkap atau format file tidak didukung
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Belum terautentikasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Nomor surat duplikat (FR-PDD-08)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Kegagalan penyimpanan berkas atau database
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /incoming-mails/{mail_id}:
+    get:
+      tags:
+        - IncomingMails
+      summary: Ambil detail satu arsip surat masuk (FR-SRT-03, US-SRT-03)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: mail_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Detail surat masuk ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncomingMailResponse'
+        '401':
+          description: Belum terautentikasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Arsip surat tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Gangguan internal server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /incoming-mails/{mail_id}/verify:
+    patch:
+      tags:
+        - Verification
+      summary: Verifikasi atau koreksi manual hasil klasifikasi AI oleh petugas (FR-VER-01..04, US-VER-01..03)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: mail_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MailVerificationRequest'
+      responses:
+        '200':
+          description: Kategori final hasil verifikasi atau koreksi tersimpan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncomingMailResponse'
+        '401':
+          description: Belum terautentikasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Hanya petugas_sekretariat yang berwenang memverifikasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Surat masuk tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Kategori final tidak termasuk dalam 4 kelas yang valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Gangguan internal server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /predictions/classify:
+    post:
+      tags:
+        - AI
+      summary: Endpoint khusus inferensi klasifikasi teks surat K-NN K=14 + jalur fallback (FR-AI-01..10, US-AI-01..08)
+      description: >
+        Menjalankan preprocessing (tokenisasi, stopword removal, stemming Nazief & Adriani),
+        pembobotan TF-IDF, Cosine Similarity terhadap dataset latih (50-100 data), dan K-NN K=14.
+        Jika waktu eksekusi > 5000ms (NFR-PE-01), teks kosong, atau dataset latih < 14,
+        endpoint mengembalikan is_fallback=true dengan HTTP 200 (graceful fallback) atau HTTP 422 jika payload invalid.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AIClassificationRequest'
+      responses:
+        '200':
+          description: Hasil prediksi AI atau respons graceful fallback ke mode manual
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AIClassificationResult'
+        '401':
+          description: Belum terautentikasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Payload teks_surat kosong atau tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Kegagalan internal modul AI / database dataset latih
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /citizens:
+    get:
+      tags:
+        - Citizens
+      summary: Cari dan tampilkan data kependudukan (FR-PDD-02, US-PDD-02)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Pencarian berdasarkan NIK, No. KK, atau Nama Lengkap
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Daftar penduduk yang sesuai kriteria
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CitizenResponse'
+        '401':
+          description: Belum terautentikasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Akses data kependudukan ditolak (NFR-SEC-03)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Gangguan internal server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags:
+        - Citizens
+      summary: Catat data penduduk baru dengan validasi keunikan NIK (FR-PDD-01, FR-PDD-07, US-PDD-01, US-PDD-05)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CitizenCreateRequest'
+      responses:
+        '201':
+          description: Data penduduk berhasil disimpan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CitizenResponse'
+        '403':
+          description: Role tidak diizinkan mengubah data penduduk
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: NIK sudah terdaftar dalam sistem (FR-PDD-07)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Format NIK bukan 16 digit atau field wajib kosong
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Gangguan internal server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /citizens/{citizen_id}:
+    put:
+      tags:
+        - Citizens
+      summary: Perbarui data penduduk yang sudah ada (FR-PDD-03, US-PDD-03)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: citizen_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CitizenCreateRequest'
+      responses:
+        '200':
+          description: Data penduduk berhasil diperbarui
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CitizenResponse'
+        '404':
+          description: Data penduduk tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: NIK baru bentrok dengan penduduk lain
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validasi input gagal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Gangguan internal server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /citizen-mutations:
+    post:
+      tags:
+        - Citizens
+      summary: Catat peristiwa kelahiran, kematian, atau perpindahan penduduk (FR-PDD-04, FR-PDD-05, FR-PDD-06, US-PDD-04)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MutationCreateRequest'
+      responses:
+        '201':
+          description: Data mutasi kependudukan tercatat dan status penduduk diperbarui
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MutationResponse'
+        '404':
+          description: ID penduduk tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Jenis mutasi atau tanggal peristiwa tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Gangguan internal server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /certificates:
+    post:
+      tags:
+        - Certificates
+      summary: Buat Surat Keterangan SKL, SKM, SKP, atau SKD (FR-SKL-01, FR-SKM-01, FR-SKP-01, FR-SKD-01, FR-PDD-08)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CertificateCreateRequest'
+      responses:
+        '201':
+          description: Surat keterangan berhasil dibuat dan siap dicetak
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CertificateResponse'
+        '404':
+          description: Penduduk dengan ID terkait tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Nomor surat sudah pernah diterbitkan (FR-PDD-08)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Jenis surat atau field wajib tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Gangguan internal server
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /certificates/{certificate_id}/print:
+    get:
+      tags:
+        - Certificates
+      summary: Render dokumen surat keterangan siap cetak dalam format PDF/HTML Print (FR-SRT-07, US-SRT-05)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: certificate_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Berkas dokumen surat keterangan siap cetak
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Belum terautentikasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Surat keterangan tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Gagal merender template surat keterangan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
