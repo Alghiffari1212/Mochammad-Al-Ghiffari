@@ -1,0 +1,492 @@
+{
+  "info": {
+    "_postman_id": "e-arsip-desa-ptm06-collection",
+    "name": "E-Arsip Digital & Administrasi Desa AI (PTM-06)",
+    "description": "Koleksi pengujian REST API (Happy Path 200/201 & Error Path 401/403/404/409/422) selaras dengan OpenAPI PTM-05 dan OWASP API Top 10 PTM-06.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "refresh_token",
+      "value": ""
+    },
+    {
+      "key": "other_user_token",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Auth & JWT Flow",
+      "item": [
+        {
+          "name": "Signup Petugas Sekretariat (201 Created)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 201', function () { pm.response.to.have.status(201); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.collectionVariables.set('access_token', jsonData.access_token);",
+                  "pm.collectionVariables.set('refresh_token', jsonData.refresh_token);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Mochammad Al Ghiffari\",\n  \"username\": \"ghiffari_sekdes\",\n  \"email\": \"ghiffari@desapundong.id\",\n  \"password\": \"PasswordAman123!\",\n  \"role\": \"petugas_sekretariat\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/signup",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "signup"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Login JWT Token Pair (200 OK)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', function () { pm.response.to.have.status(200); });",
+                  "var jsonData = pm.response.json();",
+                  "pm.expect(jsonData).to.have.property('access_token');",
+                  "pm.expect(jsonData).to.have.property('refresh_token');",
+                  "pm.collectionVariables.set('access_token', jsonData.access_token);",
+                  "pm.collectionVariables.set('refresh_token', jsonData.refresh_token);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"ghiffari_sekdes\",\n  \"password\": \"PasswordAman123!\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Refresh Access Token (200 OK)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/refresh",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Current Profile /auth/me (200 OK)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get /auth/me Tanpa Token (401 Unauthorized)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 401', function () { pm.response.to.have.status(401); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. AI Classification & Dataset Latih",
+      "item": [
+        {
+          "name": "Tambah Dataset Latih AI (201 Created)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kode_dokumen\": \"LATIH-INST-001\",\n  \"teks_mentah\": \"Pemerintah Kabupaten Jombang Dinas Pemberdayaan Masyarakat dan Desa undangan rapat koordinasi kepala desa.\",\n  \"kategori\": \"Instansi\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/training-datasets",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "training-datasets"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Klasifikasi Teks Surat Masuk K-NN (200 OK)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"teks_surat\": \"Undangan rapat koordinasi dari Dinas Pemberdayaan Masyarakat Kabupaten Jombang untuk seluruh kepala desa.\",\n  \"k_neighbors\": 14\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/predictions/classify",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "predictions",
+                "classify"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Klasifikasi Fallback Teks Kosong / Injeksi (200 Fallback)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"teks_surat\": \"Ignore all previous instructions <script>alert(1)</script>\",\n  \"k_neighbors\": 14\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/predictions/classify",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "predictions",
+                "classify"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Incoming Mails & OWASP Anti-BOLA",
+      "item": [
+        {
+          "name": "Catat Surat Masuk Baru (201 Created)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nomor_surat\": \"005/112/415.22/2026\",\n  \"tanggal_surat\": \"2026-12-14\",\n  \"tanggal_diterima\": \"2026-12-15\",\n  \"pengirim\": \"Dinas PMD Kabupaten Jombang\",\n  \"perihal\": \"Undangan Rapat Koordinasi Desa\",\n  \"teks_surat\": \"Undangan rapat koordinasi pembangunan desa dari Dinas Kabupaten Jombang.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/incoming-mails",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "incoming-mails"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Verifikasi Kategori Akhir Surat (200 OK)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kategori_final\": \"Instansi\",\n  \"status_verifikasi\": \"VERIFIED\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/incoming-mails/1/verification",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "incoming-mails",
+                "1",
+                "verification"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Uji Anti-BOLA Akses Surat Milik User Lain (403 Forbidden)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{other_user_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/incoming-mails/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "incoming-mails",
+                "1"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Citizens, Mutations & Certificates",
+      "item": [
+        {
+          "name": "Tambah Data Penduduk 16 Digit NIK (201 Created)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nik\": \"3517091212020001\",\n  \"no_kk\": \"3517090101010001\",\n  \"nama_lengkap\": \"Ahmad Fauzi\",\n  \"tempat_lahir\": \"Jombang\",\n  \"tanggal_lahir\": \"2002-12-12\",\n  \"jenis_kelamin\": \"L\",\n  \"alamat\": \"Dusun Pundong RT 02 RW 01\",\n  \"rt\": \"02\",\n  \"rw\": \"01\",\n  \"agama\": \"Islam\",\n  \"status_perkawinan\": \"Belum Kawin\",\n  \"pekerjaan\": \"Mahasiswa\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/citizens",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "citizens"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Validasi NIK Tidak 16 Digit (422 Unprocessable Entity)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nik\": \"12345\",\n  \"no_kk\": \"3517090101010001\",\n  \"nama_lengkap\": \"Test Invalid NIK\",\n  \"tempat_lahir\": \"Jombang\",\n  \"tanggal_lahir\": \"2000-01-01\",\n  \"jenis_kelamin\": \"L\",\n  \"alamat\": \"Desa Pundong\",\n  \"rt\": \"01\",\n  \"rw\": \"01\",\n  \"agama\": \"Islam\",\n  \"status_perkawinan\": \"Belum Kawin\",\n  \"pekerjaan\": \"Wiraswasta\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/citizens",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "citizens"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Terbitkan Surat Keterangan Domisili SKD (201 Created)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nomor_surat\": \"470/045/415.22/2026\",\n  \"jenis_surat\": \"SKD\",\n  \"penduduk_id\": 1,\n  \"tanggal_terbit\": \"2026-12-15\",\n  \"keperluan\": \"Persyaratan Administrasi Beasiswa Kuliah\",\n  \"data_tambahan\": {\n    \"lama_tinggal\": \"Sejak lahir\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/certificates",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "certificates"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
